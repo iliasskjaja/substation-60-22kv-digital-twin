@@ -1,0 +1,13 @@
+{
+  "name": "substation-60-22kv-digital-twin",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "IEC 60909-0 short-circuit study and IEC 60255-151 protection coordination for a 60/22 kV substation, in the browser",
+  "scripts": {
+    "test": "node --test",
+    "verify": "node verify/dump-engine.mjs && python3 verify/reference.py && python3 verify/compare.py",
+    "figures": "node verify/dump-engine.mjs && python3 figures/make_figures.py",
+    "serve": "python3 -m http.server 8000"
+  }
+}

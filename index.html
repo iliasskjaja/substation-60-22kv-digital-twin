@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>60/22 kV substation digital twin — IEC 60909 short circuits and protection coordination</title>
+<meta name="description" content="Interactive 60/22 kV substation: IEC 60909-0 short-circuit currents at every node, IEC 60255-151 overcurrent relay curves, selectivity grading between the 60 kV incomer, the transformer and the 22 kV feeder.">
+<meta property="og:title" content="60/22 kV substation — short-circuit and protection coordination">
+<meta property="og:description" content="IEC 60909-0 fault levels and IEC 60255-151 relay grading on a 60/22 kV substation, recomputed live in the browser.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="src/styles.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <h1>60/22 kV substation <span>— short-circuit study and protection coordination</span></h1>
+    <p>Edit the plant data, the fault location or the relay settings: every current, every operating time and the selectivity verdict are recomputed in the browser.</p>
+    <div class="badges">
+      <span class="badge">IEC 60909-0 <b>Table 1, 6.3.3</b></span>
+      <span class="badge">IEC 60255-151 <b>Table A.1</b></span>
+      <span class="badge">single source, <b>no motor contribution</b></span>
+      <span class="badge"><b>client-side</b> only</span>
+    </div>
+  </div>
+  <div class="presets" id="presets" role="group" aria-label="Case presets"></div>
+</header>
+
+<main>
+  <aside id="panel" aria-label="Plant data and settings"></aside>
+  <section class="content">
+    <div class="kpis" id="kpis"></div>
+    <nav class="tabs" id="tabs" role="tablist">
+      <button role="tab" data-tab="results" aria-selected="true">Fault levels</button>
+      <button role="tab" data-tab="protection" aria-selected="false">Protection &amp; TCC</button>
+      <button role="tab" data-tab="note" aria-selected="false">Calculation note</button>
+      <button role="tab" data-tab="assumptions" aria-selected="false">Assumptions</button>
+    </nav>
+
+    <div class="pane on" id="pane-results">
+      <div class="card">
+        <h3>Single-line diagram</h3>
+        <p class="sub">Energised paths in blue, the fault current path in red, and the breaker that clears the selected fault.</p>
+        <div class="diagram-wrap" id="diagram"></div>
+      </div>
+      <div class="card">
+        <h3>Fault current at every node</h3>
+        <p class="sub" id="results-sub"></p>
+        <div class="scroll" id="results-table"></div>
+      </div>
+      <div class="card">
+        <h3>Spread between the maximum and the minimum current case</h3>
+        <p class="sub">Same network, c<sub>max</sub> against c<sub>min</sub>. Protection settings are checked against the minimum current, switchgear ratings against the maximum.</p>
+        <div class="scroll" id="gap-table"></div>
+      </div>
+    </div>
+
+    <div class="pane" id="pane-protection">
+      <div id="verdict"></div>
+      <div class="card">
+        <h3>Relays and settings</h3>
+        <p class="sub">Operating time for the fault selected in the panel, from the IEC 60255-151 curve, not an estimate.</p>
+        <div class="scroll" id="relay-table"></div>
+      </div>
+      <div class="card">
+        <h3>Selectivity, pair by pair</h3>
+        <p class="sub" id="pairs-sub"></p>
+        <div class="scroll" id="pairs-table"></div>
+      </div>
+      <div class="card">
+        <h3>Time–current curves, log–log</h3>
+        <p class="sub">The three relay curves with the current each relay sees for the selected fault.</p>
+        <div id="tcc"></div>
+      </div>
+    </div>
+
+    <div class="pane" id="pane-note">
+      <div class="card">
+        <h3>Calculation note</h3>
+        <p class="sub">Every impedance with the formula and the numbers substituted, for the case in the panel.</p>
+        <div class="note" id="note"></div>
+      </div>
+    </div>
+
+    <div class="pane" id="pane-assumptions">
+      <div class="card">
+        <h3>What this model assumes, and what it does not</h3>
+        <p class="sub">Read this before quoting a number from the page.</p>
+        <ul class="ass" id="assumptions"></ul>
+      </div>
+      <div class="card">
+        <h3>References</h3>
+        <ul class="ass">
+          <li><b>IEC 60909-0</b>, Short-circuit currents in three-phase AC systems — Part 0: Calculation of currents. Voltage factor c (Table 1), transformer correction factor K<sub>T</sub> (6.3.3), equivalent voltage source method.</li>
+          <li><b>IEC 60255-151</b>, Measuring relays and protection equipment — functional requirements for over/under current protection. Curve constants in Annex A, Table A.1.</li>
+          <li>Formulas as published in the standard; cross-checked against <a href="https://ecalpro.com/docs/short-circuit-calculation-iec-60909" target="_blank" rel="noopener">this public summary of IEC 60909-0</a> and the <a href="https://www.digsilent.de/en/faq-reader-powerfactory/why-are-the-results-of-short-citcuit-calculation-depending-on-max-voltage-tolerance.html" target="_blank" rel="noopener">DIgSILENT note on K<sub>T</sub></a>.</li>
+          <li>Every displayed value is recomputed by an independent Python implementation and compared, on three cases and two settings sets, in the repository's CI.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  Built by <a href="https://github.com/iliasskjaja" target="_blank" rel="noopener">Iliass Kjaja</a> ·
+  <a href="https://github.com/iliasskjaja/substation-60-22kv-digital-twin" target="_blank" rel="noopener">source and verification scripts</a> ·
+  formulas from IEC 60909-0 and IEC 60255-151, engineering assumptions listed in the Assumptions tab.
+</footer>
+
+<script type="module" src="src/app.js"></script>
+</body>
+</html>

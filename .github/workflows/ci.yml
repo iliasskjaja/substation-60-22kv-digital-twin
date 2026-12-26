@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Syntax check
+        run: node --check src/engine.js && node --check src/app.js
+
+      - name: Engine tests (hand calculations and published worked examples)
+        run: node --test
+
+      - name: Engine results for the cross-check
+        run: node verify/dump-engine.mjs
+
+      - name: Independent reference calculation (Python)
+        run: python3 verify/reference.py
+
+      - name: Compare engine against the reference
+        run: python3 verify/compare.py

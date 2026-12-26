@@ -1,0 +1,4 @@
+node_modules/
+verify/engine-output.json
+verify/reference-output.json
+*.png.tmp
