@@ -392,9 +392,10 @@ function renderProtection(s) {
 
   const banner = $('#verdict');
   const worst = s.coord.worst;
+  const worstFail = s.coord.failures.filter((p) => p.dt != null).sort((a, b) => a.dt - b.dt)[0] || s.coord.failures[0];
   banner.innerHTML = s.coord.verdict
     ? `<div class="verdict ok"><b>Selectivity ensured.</b> Every graded pair keeps at least ${nf(s.coord.margin, 2)} s between the upstream and the downstream relay${worst ? `; the tightest is ${worst.downstream}→${worst.upstream} at ${esc(worst.faultLabel)} with Δt = ${sec(worst.dt)}` : ''}.</div>`
-    : `<div class="verdict bad"><b>Selectivity NOT ensured.</b> ${s.coord.failures.length} pair${s.coord.failures.length > 1 ? 's' : ''} below the ${nf(s.coord.margin, 2)} s margin${s.coord.failures[0] ? `; the worst is ${s.coord.failures[0].downstream}→${s.coord.failures[0].upstream} at ${esc(s.coord.failures[0].faultLabel)} with Δt = ${sec(s.coord.failures[0].dt)}` : ''}.</div>`;
+    : `<div class="verdict bad"><b>Selectivity NOT ensured.</b> ${s.coord.failures.length} pair${s.coord.failures.length > 1 ? 's' : ''} below the ${nf(s.coord.margin, 2)} s margin${worstFail ? `; the worst is ${worstFail.downstream}→${worstFail.upstream} at ${esc(worstFail.faultLabel)} with Δt = ${sec(worstFail.dt)}` : ''}.</div>`;
 
   const relayRows = m.relays.map((r) => {
     const i = relayCurrent(m, r, node);
@@ -642,6 +643,15 @@ function buildPresets() {
 document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
 
 const wanted = (location.hash || '').replace('#tab-', '').replace('#', '');
+const wide = () => window.matchMedia('(min-width: 901px)').matches;
+const syncPanel = (initial) => {
+  const w = document.getElementById('panelwrap');
+  if (!w) return;
+  if (wide()) w.setAttribute('open', '');
+  else if (initial) w.removeAttribute('open');
+};
+syncPanel(true);
+window.addEventListener('resize', () => syncPanel(false));
 buildPanel();
 buildPresets();
 setTab(['results', 'protection', 'note', 'assumptions'].includes(wanted) ? wanted : 'results');
