@@ -425,7 +425,7 @@ function buildNarrow(st) {
     return `<g>`
       + seg('fu' + i, `M${x} ${yMV} L${x} ${yTop - 11}`)
       + breakerV('fb' + i, x, yTop)
-      + (tripped === 'fb' + i ? `<text x="${x + 12}" y="${yTop - 4}" fill="${C.fault}" font-size="8" font-weight="700">TRIP</text>` : '')
+      + (tripped === 'fb' + i ? `<text x="${x - 14}" y="${yTop + 3}" fill="${C.fault}" font-size="8" font-weight="700" text-anchor="end" stroke="#080e14" stroke-width="2.4" paint-order="stroke">TRIP</text>` : '')
       + seg('fabove' + i, `M${x} ${yTop + 11} L${x} ${above}`)
       + (yf != null ? seg('fbelow' + i, `M${x} ${yf} L${x} ${yEnd}`) : '')
       + `<polygon points="${x - 5},${yEnd + 2} ${x + 5},${yEnd + 2} ${x},${yEnd + 10}" fill="${stroke(yf != null ? 'fbelow' + i : 'fd' + i)}"/>`
@@ -488,13 +488,15 @@ const faultLabel = (st) => `${st.m.fault.type === '1ph' ? 'Ik″1' : st.m.fault.
 
 /* ---------------------------------------------------------------- results */
 
+const NB = '\u00A0'; // keeps a value and its unit on one line in narrow tables
+
 function shortLabel(node) {
   const m = state.model;
-  if (node.id === 'HV') return '60 kV busbar';
-  if (node.id === 'MV') return '22 kV busbar';
+  if (node.id === 'HV') return `60${NB}kV busbar`;
+  if (node.id === 'MV') return `22${NB}kV busbar`;
   const f = m.feeders.find((x) => x.id === node.feeder);
   if (!f) return node.label;
-  return node.id === 'P' ? `${f.id} · ${nf(node.km, 1)} km` : `${f.id} end`;
+  return node.id === 'P' ? `${f.id} · ${nf(node.km, 1)}${NB}km` : `${f.id} end`;
 }
 
 function renderResults(s) {
@@ -524,10 +526,9 @@ function renderResults(s) {
   }).join('');
   $('#results-table').innerHTML = narrow
     ? `<table>
-    <thead><tr><th>Node</th><th>Ik″3</th><th>Ik″2</th><th>Ik″1</th><th>c_min</th></tr></thead>
+    <thead><tr><th>Node</th><th>Ik″3</th><th>Ik″2</th><th>Ik″1</th><th>Ik″3<br>at c_min</th></tr></thead>
     <tbody>${rows}</tbody></table>
-    <p class="sub" style="margin:8px 0 0">ip, Sk″ and |Z1| are on the desktop view. n/m: no zero-sequence path modelled at the 60 kV busbar, so no single-phase current there.</p>`
-    : `<table>
+    <p class="sub" style="margin:8px 0 0">ip, Sk″ and |Z1| are on the desktop view. n/m: no zero-sequence path modelled at the 60 kV busbar, so no single-phase current there.</p>`    : `<table>
     <thead><tr><th>Node</th><th>Ik″3</th><th>Ik″2</th><th>Ik″1</th><th>ip</th><th>Sk″ (MVA)</th><th>|Z1|</th><th>R/X</th><th>Ik″3 at c_min</th></tr></thead>
     <tbody>${rows}</tbody></table>`;
 
@@ -566,6 +567,35 @@ function renderProtection(s) {
     ? `<div class="verdict ok"><b>Selectivity ensured.</b> Every graded pair keeps at least ${nf(s.coord.margin, 2)} s between the upstream and the downstream relay${worst ? `; the tightest is ${worst.downstream}→${worst.upstream} at ${esc(worst.faultLabel)} with Δt = ${sec(worst.dt)}` : ''}.</div>`
     : `<div class="verdict bad"><b>Selectivity NOT ensured.</b> ${s.coord.failures.length} pair${s.coord.failures.length > 1 ? 's' : ''} below the ${nf(s.coord.margin, 2)} s margin${worstFail ? `; the worst is ${worstFail.downstream}→${worstFail.upstream} at ${esc(worstFail.faultLabel)} with Δt = ${sec(worstFail.dt)}` : ''}.</div>`;
 
+  const narrow = isNarrow();
+  const relayData = m.relays.map((r) => ({
+    r,
+    i: relayCurrent(m, r, node),
+    trip: relayTime(r, relayCurrent(m, r, node)),
+    iMin: relayCurrent(m, r, nodeMin),
+    load: loadCurrent(m, r),
+    seen: active.some((a) => a.id === r.id),
+  }));
+  if (narrow) {
+    const setRows = relayData.map(({ r, load }) => `<tr>
+      <td class="l">${r.id}</td><td>${nf(r.is, 0)}</td><td>${nf(r.is / load, 2)}</td>
+      <td>${nf(r.tms, 2)}</td><td>${r.curve}</td></tr>`).join('');
+    const opRows = relayData.map(({ r, i, trip, iMin, seen }) => `<tr class="${seen ? '' : 'muted'}">
+      <td class="l">${r.id}</td>
+      <td>${seen ? amp(i) : '—'}</td>
+      <td>${seen ? nf(i / r.is, 2) : '—'}</td>
+      <td>${seen ? sec(trip.t) : '<span class="muted">outside</span>'}</td>
+      <td>${seen ? amp(iMin) : '—'}</td></tr>`).join('');
+    $('#relay-table').innerHTML = `<table>
+      <thead><tr><th>Relay</th><th>Is (A)</th><th>Is/load</th><th>TMS</th><th>curve</th></tr></thead>
+      <tbody>${setRows}</tbody></table>
+      <p class="sub" style="margin:8px 0 0">CT ratio ${m.relays.map((r) => `${r.id} ${r.ct}`).join(' · ')}. Load current ${relayData.map((d) => `${d.r.id} ${nf(d.load, 0)} A`).join(' · ')}.</p>
+      <h3 style="margin-top:14px">Operating time at the selected fault</h3>
+      <table>
+      <thead><tr><th>Relay</th><th>I at fault</th><th>I/Is</th><th>t</th><th>I at c_min</th></tr></thead>
+      <tbody>${opRows}</tbody></table>
+      <p class="sub" style="margin:10px 0 0">t = TMS·k/((I/Is)^α − 1), IEC 60255-151 Table A.1. Grey rows do not see the selected fault.</p>`;
+  } else {
   const relayRows = m.relays.map((r) => {
     const i = relayCurrent(m, r, node);
     const trip = relayTime(r, i);
@@ -588,10 +618,10 @@ function renderProtection(s) {
       <th>I at fault</th><th>I/Is</th><th>t</th><th>I at c_min</th><th>I/Is min</th></tr></thead>
     <tbody>${relayRows}</tbody></table>
     <p class="sub" style="margin:10px 0 0">Operating times from t = TMS·k/((I/Is)^α − 1), IEC 60255-151 Table A.1. Rows in grey do not see the selected fault.</p>`;
+  }
 
   $('#pairs-sub').textContent =
     `For each fault location, the upstream relay must arrive at least ${nf(s.coord.margin, 2)} s after the downstream one. The feeder relay is graded on the feeder under study.`;
-  const narrow = isNarrow();
   const pairRows = s.coord.pairs.map((p) => {
     const ok = p.status === 'selective';
     const cls = p.status === 'not selective' ? 'bad' : ok ? 'ok' : 'warn';
@@ -633,7 +663,11 @@ function renderProtection(s) {
 
 function renderTcc(s, node, active) {
   const m = state.model;
-  const W = 760, H = 400, L = 58, R = 132, T = 26, B = 40;
+  const narrow = isNarrow();
+  const W = narrow ? 380 : 760, H = narrow ? 340 : 400;
+  const L = narrow ? 38 : 58, R = narrow ? 14 : 132, T = narrow ? 18 : 26, B = narrow ? 34 : 40;
+  const fa = narrow ? 8.6 : 10; // axis label size in viewBox units
+  const ft = narrow ? 9 : 10.5; // axis title size
   const iMin = 100, iMax = 100000, tMin = 0.01, tMax = 1000;
   const x = (i) => L + ((Math.log10(Math.max(i, iMin)) - Math.log10(iMin)) / (Math.log10(iMax) - Math.log10(iMin))) * (W - L - R);
   const y = (t) => T + (1 - (Math.log10(Math.min(Math.max(t, tMin), tMax)) - Math.log10(tMin)) / (Math.log10(tMax) - Math.log10(tMin))) * (H - T - B);
@@ -643,7 +677,7 @@ function renderTcc(s, node, active) {
   for (let d = 2; d <= 5; d++) {
     const gx = x(10 ** d);
     grid += `<line x1="${gx}" y1="${T}" x2="${gx}" y2="${H - B}" stroke="#1d2b38"/>`;
-    grid += `<text x="${gx}" y="${H - B + 15}" fill="${C.dim2}" font-size="10" text-anchor="middle">${ampAxis(10 ** d)}A</text>`;
+    grid += `<text x="${gx}" y="${H - B + 13}" fill="${C.dim2}" font-size="${fa}" text-anchor="middle">${ampAxis(10 ** d)}A</text>`;
     for (let k = 2; k < 10; k++) {
       const sx = x(k * 10 ** d);
       if (sx < W - R) grid += `<line x1="${sx}" y1="${T}" x2="${sx}" y2="${H - B}" stroke="#131e28"/>`;
@@ -652,10 +686,10 @@ function renderTcc(s, node, active) {
   for (let d = -2; d <= 3; d++) {
     const gy = y(10 ** d);
     grid += `<line x1="${L}" y1="${gy}" x2="${W - R}" y2="${gy}" stroke="#1d2b38"/>`;
-    grid += `<text x="${L - 8}" y="${gy + 3}" fill="${C.dim2}" font-size="10" text-anchor="end">${10 ** d >= 1 ? 10 ** d : `0.${'0'.repeat(-d - 1)}1`} s</text>`;
+    grid += `<text x="${L - 6}" y="${gy + 3}" fill="${C.dim2}" font-size="${fa}" text-anchor="end">${10 ** d >= 1 ? 10 ** d : `0.${'0'.repeat(-d - 1)}1`} s</text>`;
   }
-  grid += `<text x="${(L + W - R) / 2}" y="${H - 6}" fill="${C.dim2}" font-size="10.5" text-anchor="middle">current (A, log scale)</text>`;
-  grid += `<text x="14" y="${T - 6}" fill="${C.dim2}" font-size="10.5">time (s)</text>`;
+  grid += `<text x="${(L + W - R) / 2}" y="${H - 5}" fill="${C.dim2}" font-size="${ft}" text-anchor="middle">current (A, log scale)</text>`;
+  grid += `<text x="${L - 26}" y="${T - 6}" fill="${C.dim2}" font-size="${ft}">time (s)</text>`;
 
   let curves = '';
   for (const r of m.relays) {
@@ -672,7 +706,7 @@ function renderTcc(s, node, active) {
     }
     if (pts.length) curves += `<polyline points="${pts.join(' ')}" fill="none" stroke="${colours[r.id]}" stroke-width="2.2"/>`;
     const tEnd = relayTime(r, iMax).t;
-    if (tEnd != null && tEnd <= tMax) {
+    if (!narrow && tEnd != null && tEnd <= tMax) {
       curves += `<text x="${x(iMax) + 8}" y="${y(tEnd) + 3}" fill="${colours[r.id]}" font-size="10.5" font-weight="600">${r.id} · ${r.curve}</text>`;
     }
   }
@@ -687,16 +721,20 @@ function renderTcc(s, node, active) {
     marks += `<line x1="${x(i)}" y1="${T}" x2="${x(i)}" y2="${H - B}" stroke="${col}" stroke-width="1" stroke-dasharray="3 3" opacity=".75"/>`;
     if (trip.t != null && trip.t <= tMax) {
       marks += `<circle cx="${x(i)}" cy="${y(trip.t)}" r="4.5" fill="${col}" stroke="#080c11" stroke-width="1.5"/>`;
-      marks += `<text x="${x(i) + 7}" y="${y(trip.t) - 7}" fill="${col}" font-size="10" font-weight="600">${sec(trip.t)}</text>`;
+      marks += `<text x="${x(i) + 7}" y="${y(trip.t) - 7}" fill="${col}" font-size="${narrow ? 9 : 10}" font-weight="600" stroke="#080e14" stroke-width="2.6" paint-order="stroke">${sec(trip.t)}</text>`;
     }
     marks += `<text x="${x(i)}" y="${H - B - 4 - ri * 11}" fill="${col}" font-size="9.5" text-anchor="middle">${r.id}</text>`;
   });
 
-  $('#tcc').innerHTML = `<div class="diagram-wrap"><svg viewBox="0 0 ${W} ${H}" style="display:block;width:100%;min-width:560px;height:auto">
+  const legend = narrow
+    ? `<div class="tcc-legend">${m.relays.map((r) => `<span><i style="background:${colours[r.id]}"></i>${r.id} · ${r.curve}</span>`).join('')}<span><i class="dash"></i>I&gt;&gt;</span></div>`
+    : '';
+
+  $('#tcc').innerHTML = `<div class="diagram-wrap"><svg viewBox="0 0 ${W} ${H}" style="display:block;width:100%;min-width:${narrow ? 0 : 560}px;height:auto">
     <rect x="0" y="0" width="${W}" height="${H}" fill="#080e14"/>
     ${grid}${curves}${marks}
-    <text x="${W - R + 8}" y="${T + 2}" fill="${C.dim}" font-size="10">dashed = I&gt;&gt;</text>
-  </svg></div>
+    ${narrow ? '' : `<text x="${W - R + 8}" y="${T + 2}" fill="${C.dim}" font-size="10">dashed = I&gt;&gt;</text>`}
+  </svg></div>${legend}
   <p class="sub" style="margin:8px 0 0">Dashed vertical lines are the current each relay sees for the fault selected in the panel; the dot is its operating time.</p>`;
 }
 
