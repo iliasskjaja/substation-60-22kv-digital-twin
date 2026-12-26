@@ -9,9 +9,12 @@ import {
 /* ------------------------------------------------------------- utilities */
 
 const $ = (s) => document.querySelector(s);
-const nf = (v, d = 2) => (v == null || !Number.isFinite(v))
-  ? '—'
-  : new Intl.NumberFormat('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d }).format(v);
+const nf = (v, d = 2) => {
+  const x = typeof v === 'string' ? Number(v) : v;
+  return (x == null || !Number.isFinite(x))
+    ? '—'
+    : new Intl.NumberFormat('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d }).format(x);
+};
 
 const amp = (a) => (a == null ? '—' : a >= 1000 ? `${nf(a / 1000, 2)} kA` : `${nf(a, 0)} A`);
 const ampAxis = (a) => (a >= 1000 ? `${nf(a / 1000, a >= 10000 ? 0 : 1)}k` : `${nf(a, 0)}`);
