@@ -144,6 +144,7 @@ table tr.tot td { border-top: 1px solid var(--line2); font-weight: 600; }
 
 .diagram-wrap { border: 1px solid var(--line); border-radius: 12px; background: linear-gradient(180deg, #0a1219, #080e14); padding: 6px; overflow-x: auto; }
 svg.diagram { display: block; width: 100%; min-width: 620px; height: auto; }
+svg.diagram.narrow { min-width: 0; }
 svg.diagram text { font-family: var(--mono); }
 
 .note { font: 12.5px/1.65 var(--mono); color: var(--txt); }
@@ -162,6 +163,11 @@ footer a { color: var(--dim); }
 
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 @media (max-width: 1080px) { .two { grid-template-columns: 1fr; } }
+
+@media (max-width: 640px) {
+  svg.diagram { min-width: 0; }
+  .diagram-wrap { padding: 2px; }
+}
 
 @media (max-width: 900px) {
   main { grid-template-columns: 1fr; }

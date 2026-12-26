@@ -201,7 +201,10 @@ function renderKpis(s) {
 
 const C = { live: '#3fc4e8', fault: '#f05a5a', dead: '#3d4c5b', txt: '#dbe6f0', dim: '#8ba0b4', dim2: '#61788d', amber: '#f0a92b', green: '#37c98a' };
 
-function renderDiagram(s) {
+const NARROW_BP = 640;
+const isNarrow = () => window.matchMedia(`(max-width: ${NARROW_BP}px)`).matches;
+
+function diagramState(s) {
   const m = state.model;
   const nodeId = selectedNodeId();
   const node = s.max.nodes.find((n) => n.id === nodeId);
@@ -213,15 +216,12 @@ function renderDiagram(s) {
   const breakerOf = (id) => (id === 'R1' ? 'incomer' : id === 'R2' ? 'q2' : `fb${m.feeders.findIndex((f) => f.id === m.fault.location)}`);
   const tripped = tripping ? breakerOf(tripping.relay) : null;
 
-  const W = 780, H = 562;
-  const XHV = 148, YB = 150, XT = 300, YMV = 262;
-  const fx = [240, 420, 600];
-  const yTop = 316, yEnd = 442;
-
   /* segments that lose voltage after the trip */
   const dead = new Set();
   if (tripped === 'incomer') ['hvb', 'q1line', 'q1', 't1', 'q2line', 'q2', 'mvb'].forEach((x) => dead.add(x));
-  if (tripped === 'incomer' || tripped === 'q2') m.feeders.forEach((f, i) => ['fu' + i, 'fb' + i, 'fd' + i, 'fabove' + i].forEach((x) => dead.add(x)));
+  if (tripped === 'incomer' || tripped === 'q2') {
+    m.feeders.forEach((f, i) => ['fu' + i, 'fb' + i, 'fd' + i, 'fabove' + i].forEach((x) => dead.add(x)));
+  }
   if (tripped && tripped.startsWith('fb')) {
     const i = Number(tripped.slice(2));
     dead.add('fd' + i);
@@ -231,16 +231,38 @@ function renderDiagram(s) {
   /* segments carrying the fault current */
   const route = new Set(['src', 'incomer', 'hvb']);
   if (node.level !== 'HV') ['q1line', 'q1', 't1', 'q2line', 'q2', 'mvb'].forEach((x) => route.add(x));
-  let faultPos = { x: XHV, y: 198 };
-  if (nodeId === 'MV') faultPos = { x: 700, y: YMV };
-  if (node.level !== 'HV' && node.feeder) {
-    const i = m.feeders.findIndex((f) => f.id === node.feeder);
-    const f = m.feeders[i];
-    const yf = yTop + (Math.min(node.km, f.length) / f.length) * (yEnd - yTop);
-    route.add('fu' + i); route.add('fb' + i);
-    route.add(node.km >= f.length ? 'fd' + i : 'fabove' + i);
-    faultPos = { x: fx[i], y: yf };
+
+  const feederIdx = node.feeder ? m.feeders.findIndex((f) => f.id === node.feeder) : -1;
+  if (node.level !== 'HV' && feederIdx >= 0) {
+    route.add('fu' + feederIdx);
+    route.add('fb' + feederIdx);
+    route.add(node.km >= m.feeders[feederIdx].length ? 'fd' + feederIdx : 'fabove' + feederIdx);
   }
+  const kmRatio = feederIdx >= 0
+    ? Math.min(node.km, m.feeders[feederIdx].length) / m.feeders[feederIdx].length
+    : 0;
+
+  return {
+    m, nodeId, node, rows, tripping, tripped, dead, route, feederIdx, kmRatio,
+    ikHV: s.max.nodes.find((n) => n.id === 'HV').ik3,
+    ikMV: s.max.nodes.find((n) => n.id === 'MV').ik3,
+    endIk: m.feeders.map((f) => s.max.nodes.find((n) => n.id === f.id).ik3),
+    kT: s.max.tr.kT,
+    ztk: Math.hypot(s.max.tr.ztk.r, s.max.tr.ztk.x),
+  };
+}
+
+function renderDiagram(s) {
+  const st = diagramState(s);
+  $('#diagram').innerHTML = isNarrow() ? buildNarrow(st) : buildWide(st);
+}
+
+function buildWide(st) {
+  const { m, node, nodeId, rows, tripping, tripped, dead, route, feederIdx, kmRatio } = st;
+  const W = 780, H = 562;
+  const XHV = 148, YB = 150, XT = 300, YMV = 262;
+  const fx = [240, 420, 600];
+  const yTop = 316, yEnd = 442;
 
   const cls = (id) => (route.has(id) ? 'fault' : dead.has(id) ? 'dead' : 'live');
   const stroke = (id) => C[cls(id)];
@@ -265,7 +287,6 @@ function renderDiagram(s) {
         : `<line x1="${x - 11}" y1="${y}" x2="${x + 11}" y2="${y}" stroke="${col}" stroke-width="2.4"/>`)
       + (open ? `<text x="${x}" y="${y + 28}" fill="${C.fault}" font-size="10" font-weight="700" text-anchor="middle">TRIP</text>` : '');
   };
-
   const relayBox = (id, x, y, label) => {
     const r = m.relays.find((q) => q.id === id);
     const t = rows.find((q) => q.relay === id);
@@ -279,9 +300,9 @@ function renderDiagram(s) {
 
   const feedersSvg = m.feeders.map((f, i) => {
     const x = fx[i];
-    const endIk = s.max.nodes.find((n) => n.id === f.id);
-    const isSel = node.feeder === f.id && node.km != null;
-    const yf = isSel ? yTop + (Math.min(node.km, f.length) / f.length) * (yEnd - yTop) : null;
+    const endIk = st.endIk[i];
+    const isSel = i === feederIdx;
+    const yf = isSel ? yTop + kmRatio * (yEnd - yTop) : null;
     const above = yf != null ? yf : yEnd;
     const label = isSel && nodeId === 'P' ? relayBox('R3', x - 110, yTop - 16, 'feeder') : '';
     return `<g>`
@@ -291,20 +312,23 @@ function renderDiagram(s) {
       + (yf != null ? seg('fbelow' + i, `M${x} ${yf} L${x} ${yEnd}`) : '')
       + `<polygon points="${x - 6},${yEnd + 2} ${x + 6},${yEnd + 2} ${x},${yEnd + 12}" fill="${stroke(yf != null ? 'fbelow' + i : 'fd' + i)}"/>`
       + `<text x="${x}" y="${yEnd + 30}" fill="${C.txt}" font-size="11" text-anchor="middle">${esc(f.name)} · ${f.length} km</text>`
-      + `<text x="${x}" y="${yEnd + 44}" fill="${C.dim}" font-size="10" text-anchor="middle">Ik″3 end = ${amp(endIk.ik3)}</text>`
+      + `<text x="${x}" y="${yEnd + 44}" fill="${C.dim}" font-size="10" text-anchor="middle">Ik″3 end = ${amp(endIk)}</text>`
       + label
       + `</g>`;
   }).join('');
 
+  const fx0 = nodeId === 'MV' ? 700 : XHV;
+  const fy0 = nodeId === 'MV' ? YMV : nodeId === 'HV' ? 198 : yTop + kmRatio * (yEnd - yTop);
+  const fpos = feederIdx >= 0 ? { x: fx[feederIdx], y: fy0 } : { x: fx0, y: fy0 };
   const faultMarker = `
     <g>
-      <circle cx="${faultPos.x}" cy="${faultPos.y}" r="9" fill="none" stroke="${C.fault}" stroke-width="1.6"/>
-      <circle cx="${faultPos.x}" cy="${faultPos.y}" r="3.2" fill="${C.fault}"/>
-      <text x="${faultPos.x + 14}" y="${faultPos.y - 6}" fill="${C.fault}" font-size="10.5" font-weight="700">${m.fault.type === '1ph' ? 'Ik″1' : m.fault.type === '2ph' ? 'Ik″2' : 'Ik″3'} = ${amp(node.ik3)}</text>
-      <text x="${faultPos.x + 14}" y="${faultPos.y + 7}" fill="${C.dim}" font-size="10">${node.km != null ? `${nf(node.km, 1)} km from the busbar` : 'at the busbar'}</text>
+      <circle cx="${fpos.x}" cy="${fpos.y}" r="9" fill="none" stroke="${C.fault}" stroke-width="1.6"/>
+      <circle cx="${fpos.x}" cy="${fpos.y}" r="3.2" fill="${C.fault}"/>
+      <text x="${fpos.x + 14}" y="${fpos.y - 6}" fill="${C.fault}" font-size="10.5" font-weight="700">${faultLabel(st)}</text>
+      <text x="${fpos.x + 14}" y="${fpos.y + 7}" fill="${C.dim}" font-size="10">${node.km != null ? `${nf(node.km, 1)} km from the busbar` : 'at the busbar'}</text>
     </g>`;
 
-  const svg = `<svg class="diagram" viewBox="0 0 ${W} ${H}" role="img"
+  return `<svg class="diagram" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img"
     aria-label="Single-line diagram of the 60/22 kV substation with the fault current path">
     <text x="8" y="24" fill="${C.dim2}" font-size="10.5">60 kV</text>
     <text x="8" y="${YMV - 34}" fill="${C.dim2}" font-size="10.5">22 kV</text>
@@ -328,13 +352,13 @@ function renderDiagram(s) {
     ${seg('t1', `M${XT} 221 L${XT} 232`)}
     <text x="${XT + 24}" y="160" fill="${C.txt}" font-size="11.5">T1 · ${m.transformer.sn} MVA · ${m.hv.un}/${m.mv.un} kV · ${m.transformer.vector}</text>
     <text x="${XT + 24}" y="174" fill="${C.dim}" font-size="10">uk = ${m.transformer.uk} %, Pkr = ${m.transformer.pkr} MW</text>
-    <text x="${XT + 24}" y="188" fill="${C.dim2}" font-size="10">K_T = ${nf(s.max.tr.kT, 4)} · Z_TK = ${nf(Math.hypot(s.max.tr.ztk.r, s.max.tr.ztk.x), 4)} Ω</text>
+    <text x="${XT + 24}" y="188" fill="${C.dim2}" font-size="10">K_T = ${nf(st.kT, 4)} · Z_TK = ${nf(st.ztk, 4)} Ω</text>
     ${breakerV('q2', XT, 244)}
     ${relayBox('R2', XT + 24, 200, '22 kV')}
     ${seg('q2line', `M${XT} 258 L${XT} ${YMV}`)}
     ${seg('mvb', `M176 ${YMV} L700 ${YMV}`)}
-    <text x="700" y="${YMV - 12}" fill="${C.dim2}" font-size="10" text-anchor="end">22 kV busbar · Ik″3 = ${amp(s.max.nodes[1].ik3)}</text>
-    <text x="${XHV + 10}" y="76" fill="${C.dim2}" font-size="10">60 kV busbar · Ik″3 = ${amp(s.max.nodes[0].ik3)}</text>
+    <text x="700" y="${YMV - 12}" fill="${C.dim2}" font-size="10" text-anchor="end">22 kV busbar · ${amp(st.ikMV)}</text>
+    <text x="${XHV + 10}" y="76" fill="${C.dim2}" font-size="10">60 kV busbar · ${amp(st.ikHV)}</text>
     ${feedersSvg}
     ${faultMarker}
     <g transform="translate(16,${H - 44})">
@@ -348,35 +372,180 @@ function renderDiagram(s) {
       <text x="732" y="24" fill="${tripping ? C.amber : C.dim}" font-size="10.5" font-weight="600" text-anchor="end">${tripping ? `${tripping.relay} trips in ${sec(tripping.t)}` : 'no relay operates'}</text>
     </g>
   </svg>`;
-  $('#diagram').innerHTML = svg;
 }
+
+/* Narrow layout: one vertical axis, three short feeders, every label inside a
+ * 380 px viewBox so nothing is cut and the page never scrolls sideways. */
+function buildNarrow(st) {
+  const { m, node, nodeId, rows, tripping, tripped, dead, route, feederIdx, kmRatio } = st;
+  const W = 380, H = 462;
+  const XC = 190, yHV = 108, yMV = 236;
+  const fx = [78, 190, 302];
+  const yTop = 266, yEnd = 356;
+
+  const cls = (id) => (route.has(id) ? 'fault' : dead.has(id) ? 'dead' : 'live');
+  const stroke = (id) => C[cls(id)];
+  const seg = (id, d) => `<path d="${d}" fill="none" stroke="${stroke(id)}" stroke-width="${cls(id) === 'fault' ? 3 : 2.2}" stroke-linecap="round"/>`;
+
+  const breakerV = (id, x, y) => {
+    const open = tripped === id;
+    const col = open ? C.fault : stroke(id);
+    return `<rect x="${x - 9}" y="${y - 11}" width="18" height="22" rx="2.5" fill="#0a1119" stroke="${col}" stroke-width="1.3"/>`
+      + (open
+        ? `<line x1="${x}" y1="${y + 8}" x2="${x + 7}" y2="${y - 8}" stroke="${col}" stroke-width="2.2"/>`
+        : `<line x1="${x}" y1="${y - 8}" x2="${x}" y2="${y + 8}" stroke="${col}" stroke-width="2.2"/>`);
+  };
+  const breakerH = (id, x, y) => {
+    const open = tripped === id;
+    const col = open ? C.fault : stroke(id);
+    return `<rect x="${x - 11}" y="${y - 9}" width="22" height="18" rx="2.5" fill="#0a1119" stroke="${col}" stroke-width="1.3"/>`
+      + (open
+        ? `<line x1="${x - 8}" y1="${y}" x2="${x + 8}" y2="${y - 7}" stroke="${col}" stroke-width="2.2"/>`
+        : `<line x1="${x - 8}" y1="${y}" x2="${x + 8}" y2="${y}" stroke="${col}" stroke-width="2.2"/>`);
+  };
+  const relayCard = (id, x, y, label, w = 122) => {
+    const r = m.relays.find((q) => q.id === id);
+    const t = rows.find((q) => q.relay === id);
+    const active = !!t && t.t != null;
+    const col = active ? C.amber : C.dim2;
+    return `<g><rect x="${x}" y="${y}" width="${w}" height="40" rx="5" fill="#0d1620" stroke="${col}" stroke-width="1.1"/>`
+      + `<text x="${x + 6}" y="${y + 13}" fill="${col}" font-size="9" font-weight="700">${id} · ${label}</text>`
+      + `<text x="${x + 6}" y="${y + 25}" fill="${C.dim}" font-size="8.5">Is ${r.is} A · ${r.curve}</text>`
+      + `<text x="${x + 6}" y="${y + 36}" fill="${C.dim}" font-size="8.5">TMS ${nf(r.tms, 2)}</text></g>`;
+  };
+
+  const feeders = m.feeders.map((f, i) => {
+    const x = fx[i];
+    const isSel = i === feederIdx;
+    const yf = isSel ? yTop + 22 + kmRatio * (yEnd - yTop - 22) : null;
+    const above = yf != null ? yf : yEnd;
+    const tag = isSel && nodeId === 'P'
+      ? `<text x="${x + 12}" y="${tripped === 'fb' + i ? yTop + 20 : yTop + 4}" fill="${C.amber}" font-size="8.5" font-weight="700">R3</text>`
+      : '';
+    return `<g>`
+      + seg('fu' + i, `M${x} ${yMV} L${x} ${yTop - 11}`)
+      + breakerV('fb' + i, x, yTop)
+      + (tripped === 'fb' + i ? `<text x="${x + 12}" y="${yTop - 4}" fill="${C.fault}" font-size="8" font-weight="700">TRIP</text>` : '')
+      + seg('fabove' + i, `M${x} ${yTop + 11} L${x} ${above}`)
+      + (yf != null ? seg('fbelow' + i, `M${x} ${yf} L${x} ${yEnd}`) : '')
+      + `<polygon points="${x - 5},${yEnd + 2} ${x + 5},${yEnd + 2} ${x},${yEnd + 10}" fill="${stroke(yf != null ? 'fbelow' + i : 'fd' + i)}"/>`
+      + `<text x="${x}" y="${yEnd + 24}" fill="${C.txt}" font-size="8.5" text-anchor="middle">${esc(f.name)} · ${f.length} km</text>`
+      + `<text x="${x}" y="${yEnd + 36}" fill="${C.dim}" font-size="8" text-anchor="middle">Ik″3 = ${amp(st.endIk[i])}</text>`
+      + tag
+      + `</g>`;
+  }).join('');
+
+  const fpos = feederIdx >= 0
+    ? { x: fx[feederIdx], y: yTop + 22 + kmRatio * (yEnd - yTop - 22) }
+    : nodeId === 'MV' ? { x: 344, y: yMV } : { x: XC, y: yHV };
+  const labelRight = fpos.x < 200;
+  const lx = labelRight ? fpos.x + 12 : fpos.x - 12;
+  const anchor = labelRight ? 'start' : 'end';
+
+  return `<svg class="diagram narrow" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img"
+    aria-label="Single-line diagram of the 60/22 kV substation with the fault current path">
+    <text x="${XC}" y="14" fill="${C.dim}" font-size="8.5" text-anchor="middle">60 kV network · Sk″ ${nf(m.hv.sk, 0)} MVA · R/X ${nf(m.hv.rx, 2)}</text>
+    <circle cx="${XC}" cy="34" r="10" fill="none" stroke="${C.live}" stroke-width="2"/>
+    <text x="${XC}" y="38" fill="${C.live}" font-size="11" text-anchor="middle">~</text>
+    ${seg('src', `M${XC} 44 L${XC} 58`)}
+    ${breakerH('incomer', XC, 68)}
+    ${tripped === 'incomer' ? `<text x="${XC + 14}" y="64" fill="${C.fault}" font-size="8" font-weight="700">TRIP</text>` : ''}
+    ${relayCard('R1', XC + 22, 52, 'incomer')}
+    ${seg('src', `M${XC} 78 L${XC} ${yHV}`)}
+    ${seg('hvb', `M46 ${yHV} L334 ${yHV}`)}
+    <text x="46" y="${yHV - 15}" fill="${C.dim2}" font-size="8">60 kV busbar · ${amp(st.ikHV)}</text>
+    ${seg('t1', `M${XC} ${yHV} L${XC} 134`)}
+    <circle cx="${XC}" cy="146" r="11" fill="none" stroke="${stroke('t1')}" stroke-width="2"/>
+    <circle cx="${XC}" cy="170" r="11" fill="none" stroke="${stroke('t1')}" stroke-width="2"/>
+    <text x="${XC + 18}" y="142" fill="${C.txt}" font-size="8.5">T1 · ${m.transformer.sn} MVA · ${m.hv.un}/${m.mv.un} kV</text>
+    <text x="${XC + 18}" y="154" fill="${C.dim}" font-size="8">${m.transformer.vector} · uk ${m.transformer.uk} % · Pkr ${m.transformer.pkr} MW</text>
+    <text x="${XC + 18}" y="166" fill="${C.dim2}" font-size="8">K_T ${nf(st.kT, 4)} · Z_TK ${nf(st.ztk, 4)} Ω</text>
+    ${seg('t1', `M${XC} 181 L${XC} 198`)}
+    ${breakerV('q2', XC, 208)}
+    ${tripped === 'q2' ? `<text x="${XC + 14}" y="212" fill="${C.fault}" font-size="8" font-weight="700">TRIP</text>` : ''}
+    ${relayCard('R2', XC + 22, 178, '22 kV')}
+    ${seg('q2line', `M${XC} 219 L${XC} ${yMV}`)}
+    ${seg('mvb', `M30 ${yMV} L350 ${yMV}`)}
+    <text x="30" y="${yMV - 15}" fill="${C.dim2}" font-size="8">22 kV busbar · ${amp(st.ikMV)}</text>
+    ${feeders}
+    <circle cx="${fpos.x}" cy="${fpos.y}" r="7" fill="none" stroke="${C.fault}" stroke-width="1.4"/>
+    <circle cx="${fpos.x}" cy="${fpos.y}" r="2.6" fill="${C.fault}"/>
+    <text x="${lx}" y="${fpos.y - 3}" fill="${C.fault}" font-size="8.5" font-weight="700" text-anchor="${anchor}">${faultLabel(st)}</text>
+    <text x="${lx}" y="${fpos.y + 8}" fill="${C.dim}" font-size="8" text-anchor="${anchor}">${node.km != null ? `${nf(node.km, 1)} km` : 'busbar'}</text>
+    <text x="10" y="${H - 32}" fill="${tripping ? C.amber : C.dim}" font-size="8.5" font-weight="600">${tripping ? `${tripping.relay} trips in ${sec(tripping.t)}` : 'no relay operates'}</text>
+    <g transform="translate(10,${H - 12})">
+      <line x1="0" y1="-4" x2="16" y2="-4" stroke="${C.live}" stroke-width="2.6"/>
+      <text x="21" y="-1" fill="${C.dim}" font-size="7.5">energised</text>
+      <line x1="72" y1="-4" x2="88" y2="-4" stroke="${C.fault}" stroke-width="2.6"/>
+      <text x="93" y="-1" fill="${C.dim}" font-size="7.5">fault path</text>
+      <line x1="146" y1="-4" x2="162" y2="-4" stroke="${C.dead}" stroke-width="2.6"/>
+      <text x="167" y="-1" fill="${C.dim}" font-size="7.5">de-energised</text>
+    </g>
+  </svg>`;
+}
+
+const faultLabel = (st) => `${st.m.fault.type === '1ph' ? 'Ik″1' : st.m.fault.type === '2ph' ? 'Ik″2' : 'Ik″3'} = ${amp(st.node.ik3)}`;
 
 /* ---------------------------------------------------------------- results */
 
+function shortLabel(node) {
+  const m = state.model;
+  if (node.id === 'HV') return '60 kV busbar';
+  if (node.id === 'MV') return '22 kV busbar';
+  const f = m.feeders.find((x) => x.id === node.feeder);
+  if (!f) return node.label;
+  return node.id === 'P' ? `${f.id} · ${nf(node.km, 1)} km` : `${f.id} end`;
+}
+
 function renderResults(s) {
   const nodeId = selectedNodeId();
-  $('#results-sub').textContent =
-    `Maximum-current case (c_max = ${s.max.cHV}), bolted faults. Z1 is the positive-sequence impedance seen at the fault. Single-phase is only shown where a zero-sequence path is modelled.`;
+  const narrow = isNarrow();
+  $('#results-sub').textContent = narrow
+    ? 'Maximum-current case (c_max = 1.1), bolted faults.'
+    : `Maximum-current case (c_max = ${s.max.cHV}), bolted faults. Z1 is the positive-sequence impedance seen at the fault. Single-phase is only shown where a zero-sequence path is modelled.`;
+
   const rows = s.max.nodes.map((n) => {
     const mn = s.min.nodes.find((x) => x.id === n.id);
+    const name = narrow ? shortLabel(n) : n.label;
+    if (narrow) {
+      return `<tr class="${n.id === nodeId ? 'sel' : ''}">
+        <td class="l">${esc(name)}</td>
+        <td>${amp(n.ik3)}</td><td>${amp(n.ik2)}</td>
+        <td>${n.ik1 == null ? '<span class="muted">n/m</span>' : amp(n.ik1)}</td>
+        <td>${amp(mn.ik3)}</td>
+      </tr>`;
+    }
     return `<tr class="${n.id === nodeId ? 'sel' : ''}">
-      <td class="l">${esc(n.label)}</td>
+      <td class="l">${esc(name)}</td>
       <td>${amp(n.ik3)}</td><td>${amp(n.ik2)}</td><td>${n.ik1 == null ? '<span class="muted">not modelled</span>' : amp(n.ik1)}</td>
       <td>${amp(n.ip)}</td><td>${nf(n.sk, 0)}</td><td>${ohm(Math.hypot(n.Z1.r, n.Z1.x))}</td>
       <td>${nf(n.rx, 3)}</td><td>${amp(mn.ik3)}</td>
     </tr>`;
   }).join('');
-  $('#results-table').innerHTML = `<table>
+  $('#results-table').innerHTML = narrow
+    ? `<table>
+    <thead><tr><th>Node</th><th>Ik″3</th><th>Ik″2</th><th>Ik″1</th><th>c_min</th></tr></thead>
+    <tbody>${rows}</tbody></table>
+    <p class="sub" style="margin:8px 0 0">ip, Sk″ and |Z1| are on the desktop view. n/m: no zero-sequence path modelled at the 60 kV busbar, so no single-phase current there.</p>`
+    : `<table>
     <thead><tr><th>Node</th><th>Ik″3</th><th>Ik″2</th><th>Ik″1</th><th>ip</th><th>Sk″ (MVA)</th><th>|Z1|</th><th>R/X</th><th>Ik″3 at c_min</th></tr></thead>
     <tbody>${rows}</tbody></table>`;
 
-  const gap = s.gap.map((g) => `<tr>
-      <td class="l">${esc(g.label)}</td>
+  const gap = s.gap.map((g) => {
+    const node = s.max.nodes.find((n) => n.id === g.id);
+    const name = narrow && node ? shortLabel(node) : g.label;
+    return narrow
+      ? `<tr><td class="l">${esc(name)}</td><td>${amp(g.ikMax)}</td><td>${amp(g.ikMin)}</td><td>${nf(g.drop, 1)} %</td></tr>`
+      : `<tr>
+      <td class="l">${esc(name)}</td>
       <td>${amp(g.ikMax)}</td><td>${amp(g.ikMin)}</td>
       <td>${nf(g.drop, 1)} %</td>
       <td>${nf((g.ikMax - g.ikMin) / 1000, 2)} kA</td>
-    </tr>`).join('');
-  $('#gap-table').innerHTML = `<table>
+    </tr>`;
+  }).join('');
+  $('#gap-table').innerHTML = narrow
+    ? `<table><thead><tr><th>Node</th><th>c_max</th><th>c_min</th><th>drop</th></tr></thead><tbody>${gap}</tbody></table>`
+    : `<table>
     <thead><tr><th>Node</th><th>Ik″3 at c_max</th><th>Ik″3 at c_min</th><th>drop</th><th>difference</th></tr></thead>
     <tbody>${gap}</tbody></table>`;
 }
@@ -422,11 +591,21 @@ function renderProtection(s) {
 
   $('#pairs-sub').textContent =
     `For each fault location, the upstream relay must arrive at least ${nf(s.coord.margin, 2)} s after the downstream one. The feeder relay is graded on the feeder under study.`;
+  const narrow = isNarrow();
   const pairRows = s.coord.pairs.map((p) => {
     const ok = p.status === 'selective';
     const cls = p.status === 'not selective' ? 'bad' : ok ? 'ok' : 'warn';
-    return `<tr>
-      <td class="l">${esc(p.faultLabel)}</td>
+    const faultNode = s.max.nodes.find((n) => n.id === p.fault);
+    const label = narrow && faultNode ? shortLabel(faultNode) : p.faultLabel;
+    return narrow
+      ? `<tr>
+      <td class="l">${esc(label)}</td>
+      <td>${p.downstream} → ${p.upstream}</td>
+      <td>${p.dt == null ? '—' : sec(p.dt)}</td>
+      <td><span class="pill ${cls}">${esc(p.status.split(' (')[0])}</span></td>
+    </tr>`
+      : `<tr>
+      <td class="l">${esc(label)}</td>
       <td>${p.downstream} → ${p.upstream}</td>
       <td>${amp(p.iDown)}</td><td>${sec(p.tDown)}</td>
       <td>${amp(p.iUp)}</td><td>${sec(p.tUp)}</td>
@@ -434,7 +613,9 @@ function renderProtection(s) {
       <td><span class="pill ${cls}">${esc(p.status)}</span></td>
     </tr>`;
   }).join('');
-  $('#pairs-table').innerHTML = `<table>
+  $('#pairs-table').innerHTML = narrow
+    ? `<table><thead><tr><th>Fault</th><th>pair</th><th>Δt</th><th>verdict</th></tr></thead><tbody>${pairRows}</tbody></table>`
+    : `<table>
     <thead><tr><th>Fault</th><th>pair</th><th>I downstream</th><th>t downstream</th><th>I upstream</th><th>t upstream</th><th>Δt</th><th>verdict</th></tr></thead>
     <tbody>${pairRows}</tbody></table>`;
 
@@ -652,6 +833,10 @@ const syncPanel = (initial) => {
 };
 syncPanel(true);
 window.addEventListener('resize', () => syncPanel(false));
+let wasNarrow = isNarrow();
+window.addEventListener('resize', () => {
+  if (isNarrow() !== wasNarrow) { wasNarrow = isNarrow(); render(); }
+});
 buildPanel();
 buildPresets();
 setTab(['results', 'protection', 'note', 'assumptions'].includes(wanted) ? wanted : 'results');
